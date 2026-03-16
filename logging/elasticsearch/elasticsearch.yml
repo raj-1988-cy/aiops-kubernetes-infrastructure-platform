@@ -1,0 +1,34 @@
+# Elasticsearch Configuration for AIOps Platform
+# Single-node setup for centralized log storage and search
+
+cluster.name: aiops-logging
+node.name: aiops-es-node-1
+
+# Network settings
+network.host: 0.0.0.0
+http.port: 9200
+transport.port: 9300
+
+# Discovery settings (single-node mode)
+discovery.type: single-node
+
+# Paths
+path.data: /usr/share/elasticsearch/data
+path.logs: /usr/share/elasticsearch/logs
+
+# Memory settings
+bootstrap.memory_lock: true
+
+# Security (disabled for development; enable for production)
+xpack.security.enabled: false
+xpack.security.enrollment.enabled: false
+
+# Index lifecycle management
+xpack.ilm.enabled: true
+
+# Index settings for AIOps logs
+action.auto_create_index: "+aiops-logs-*,+.monitoring*,+.watches,+.triggered_watches,+.watcher-history-*"
+
+# Performance tuning
+indices.memory.index_buffer_size: "20%"
+thread_pool.write.queue_size: 1000

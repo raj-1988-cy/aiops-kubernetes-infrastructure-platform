@@ -1,0 +1,130 @@
+# AIOps Platform - Docker Compose for Local Development
+# Runs the full platform stack: API, Prometheus, Grafana, ELK
+
+version: '3.8'
+
+services:
+  # ========================
+  # AIOps API + AI Agent
+  # ========================
+  aiops-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: aiops-api
+    ports:
+      - "8000:8000"
+    environment:
+      - PROMETHEUS_URL=http://prometheus:9090
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - ANSIBLE_PLAYBOOK_DIR=/app/automation/ansible
+      - K8S_NAMESPACE=aiops
+    depends_on:
+      - prometheus
+      - elasticsearch
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+  # ========================
+  # Monitoring Stack
+  # ========================
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: aiops-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: aiops-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=aiops-admin-2024
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ../monitoring/grafana/dashboard.json:/var/lib/grafana/dashboards/aiops-dashboard.json
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+  # ========================
+  # ELK Logging Stack
+  # ========================
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: aiops-elasticsearch
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    environment:
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - xpack.security.enabled=false
+    volumes:
+      - ../logging/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
+      - es-data:/usr/share/elasticsearch/data
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.11.0
+    container_name: aiops-logstash
+    ports:
+      - "5044:5044"
+    volumes:
+      - ../logging/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf
+    depends_on:
+      - elasticsearch
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.11.0
+    container_name: aiops-filebeat
+    user: root
+    volumes:
+      - ../logging/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/log:/var/log:ro
+    depends_on:
+      - logstash
+    networks:
+      - aiops-network
+    restart: unless-stopped
+
+# ========================
+# Volumes
+# ========================
+volumes:
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  es-data:
+    driver: local
+
+# ========================
+# Networks
+# ========================
+networks:
+  aiops-network:
+    driver: bridge
+    name: aiops-platform-network

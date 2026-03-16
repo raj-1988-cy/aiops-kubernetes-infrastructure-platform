@@ -1,0 +1,94 @@
+# Ansible Playbook: Redeploy Service
+# Triggered by AI Agent when persistent issues require a full rolling restart
+# Part of the AIOps self-healing infrastructure
+
+---
+- name: Redeploy Kubernetes Service (Rolling Restart)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    deployment_name: "{{ target_deployment | default('webapp') }}"
+    namespace: "{{ target_namespace | default('aiops') }}"
+    wait_timeout: "{{ timeout | default(300) }}"
+
+  tasks:
+    - name: Display remediation context
+      debug:
+        msg: |
+          ==========================================
+          AIOps Automated Remediation: Redeploy Service
+          ==========================================
+          Target Deployment: {{ deployment_name }}
+          Namespace: {{ namespace }}
+          Triggered by: AI Anomaly Detection Engine
+          Reason: Persistent anomalies detected - full redeploy required
+          ==========================================
+
+    - name: Get current deployment status
+      command: >
+        kubectl get deployment {{ deployment_name }}
+        -n {{ namespace }}
+        -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'
+      register: deploy_status_before
+
+    - name: Log pre-redeploy status
+      debug:
+        msg: "Deployment status before redeploy: {{ deploy_status_before.stdout }}"
+
+    - name: Perform rolling restart
+      command: >
+        kubectl rollout restart deployment {{ deployment_name }}
+        -n {{ namespace }}
+      register: restart_result
+
+    - name: Monitor rollout progress
+      command: >
+        kubectl rollout status deployment/{{ deployment_name }}
+        -n {{ namespace }}
+        --timeout={{ wait_timeout }}s
+      register: rollout_status
+      retries: 2
+      delay: 30
+      until: rollout_status.rc == 0
+
+    - name: Verify all pods are healthy
+      command: >
+        kubectl get pods
+        -n {{ namespace }}
+        -l app={{ deployment_name }}
+        -o wide
+      register: pod_status
+
+    - name: Check for any unhealthy pods
+      command: >
+        kubectl get pods
+        -n {{ namespace }}
+        -l app={{ deployment_name }}
+        --field-selector=status.phase!=Running
+        --no-headers
+      register: unhealthy_pods
+      ignore_errors: true
+
+    - name: Display remediation result
+      debug:
+        msg: |
+          Remediation Result:
+          {{ pod_status.stdout }}
+          Unhealthy Pods: {{ unhealthy_pods.stdout | default('None') }}
+          Status: SUCCESS - Service redeployed via rolling restart
+
+    - name: Log remediation action to API
+      uri:
+        url: "http://aiops-api-service:8000/remediation"
+        method: POST
+        body_format: json
+        body:
+          action: "redeploy_service"
+          target: "{{ deployment_name }}"
+          namespace: "{{ namespace }}"
+          status: "success"
+          timestamp: "{{ ansible_date_time.iso8601 | default(lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')) }}"
+        status_code: [200, 201]
+      ignore_errors: true

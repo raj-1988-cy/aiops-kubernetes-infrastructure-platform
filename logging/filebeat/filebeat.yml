@@ -1,0 +1,71 @@
+# Filebeat Configuration for AIOps Platform
+# Collects container logs from all Kubernetes nodes and ships to Logstash
+
+filebeat.inputs:
+  # Collect container logs
+  - type: container
+    enabled: true
+    paths:
+      - /var/lib/docker/containers/*/*.log
+    processors:
+      - add_kubernetes_metadata:
+          host: ${NODE_NAME}
+          matchers:
+            - logs_path:
+                logs_path: "/var/lib/docker/containers/"
+
+  # Collect system logs
+  - type: log
+    enabled: true
+    paths:
+      - /var/log/syslog
+      - /var/log/messages
+    tags: ["system-logs"]
+
+  # Collect Kubernetes event logs
+  - type: log
+    enabled: true
+    paths:
+      - /var/log/kube-apiserver*.log
+      - /var/log/kube-controller-manager*.log
+      - /var/log/kubelet*.log
+    tags: ["kubernetes-system"]
+
+# Enrich logs with Kubernetes metadata
+processors:
+  - add_kubernetes_metadata:
+      host: ${NODE_NAME}
+      default_indexers.enabled: true
+      default_matchers.enabled: true
+      in_cluster: true
+  - add_host_metadata:
+      when.not.contains.tags: forwarded
+  - add_cloud_metadata: ~
+  - drop_event:
+      when:
+        or:
+          - contains:
+              kubernetes.namespace: "kube-system"
+          - contains:
+              message: "health check"
+
+# Output to Logstash for processing
+output.logstash:
+  hosts: ["logstash-service:5044"]
+  bulk_max_size: 2048
+  worker: 2
+
+# Logging configuration
+logging.level: info
+logging.to_files: true
+logging.files:
+  path: /var/log/filebeat
+  name: filebeat.log
+  keepfiles: 7
+  permissions: 0640
+
+# Monitoring (internal metrics)
+monitoring:
+  enabled: true
+  elasticsearch:
+    hosts: ["http://elasticsearch-service:9200"]

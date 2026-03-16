@@ -1,0 +1,10 @@
+# AIOps Platform - Kubernetes Namespace
+# Isolates all AIOps platform resources in a dedicated namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiops
+  labels:
+    app: aiops-platform
+    environment: production
+    managed-by: aiops-automation

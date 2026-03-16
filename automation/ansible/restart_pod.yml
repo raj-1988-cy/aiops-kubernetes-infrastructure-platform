@@ -1,0 +1,86 @@
+# Ansible Playbook: Restart Pod
+# Triggered by AI Agent when pod restart count exceeds threshold
+# Part of the AIOps self-healing infrastructure
+
+---
+- name: Restart Failing Pod in Kubernetes
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    pod_name: "{{ target_pod | default('webapp') }}"
+    namespace: "{{ target_namespace | default('aiops') }}"
+    wait_timeout: "{{ timeout | default(120) }}"
+
+  tasks:
+    - name: Display remediation context
+      debug:
+        msg: |
+          ==========================================
+          AIOps Automated Remediation: Pod Restart
+          ==========================================
+          Target Pod: {{ pod_name }}
+          Namespace: {{ namespace }}
+          Triggered by: AI Anomaly Detection Engine
+          Reason: Pod restart count exceeded threshold
+          ==========================================
+
+    - name: Get current pod status before restart
+      command: >
+        kubectl get pod {{ pod_name }}
+        -n {{ namespace }}
+        -o jsonpath='{.status.phase}'
+      register: pod_status_before
+      ignore_errors: true
+
+    - name: Log pre-restart pod status
+      debug:
+        msg: "Pod status before restart: {{ pod_status_before.stdout | default('Unknown') }}"
+
+    - name: Delete the failing pod (Kubernetes will auto-recreate)
+      command: >
+        kubectl delete pod {{ pod_name }}
+        -n {{ namespace }}
+        --grace-period=30
+      register: delete_result
+
+    - name: Wait for new pod to be ready
+      command: >
+        kubectl wait --for=condition=ready pod
+        -l app={{ pod_name }}
+        -n {{ namespace }}
+        --timeout={{ wait_timeout }}s
+      register: wait_result
+      retries: 3
+      delay: 10
+      until: wait_result.rc == 0
+
+    - name: Verify new pod is running
+      command: >
+        kubectl get pods
+        -n {{ namespace }}
+        -l app={{ pod_name }}
+        -o wide
+      register: pod_status_after
+
+    - name: Display remediation result
+      debug:
+        msg: |
+          Remediation Result:
+          {{ pod_status_after.stdout }}
+          Status: SUCCESS - Pod restarted and running
+
+    - name: Log remediation action to API
+      uri:
+        url: "http://aiops-api-service:8000/remediation"
+        method: POST
+        body_format: json
+        body:
+          action: "restart_pod"
+          target: "{{ pod_name }}"
+          namespace: "{{ namespace }}"
+          status: "success"
+          timestamp: "{{ ansible_date_time.iso8601 | default(lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')) }}"
+        status_code: [200, 201]
+      ignore_errors: true

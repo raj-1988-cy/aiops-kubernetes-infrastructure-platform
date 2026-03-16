@@ -1,0 +1,34 @@
+# AIOps Platform - Python Dependencies
+# Core AI Agent and API requirements
+
+# Web Framework
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+
+# HTTP Client
+requests==2.31.0
+
+# Data Science & ML
+numpy==1.26.3
+scikit-learn==1.4.0
+pandas==2.1.5
+
+# Prometheus Client
+prometheus-client==0.19.0
+prometheus-api-client==0.5.3
+
+# Elasticsearch Client
+elasticsearch==8.11.1
+
+# Ansible (for playbook execution)
+ansible-core==2.16.2
+
+# Utilities
+python-dotenv==1.0.0
+pydantic==2.5.3
+python-multipart==0.0.6
+
+# Testing
+pytest==7.4.4
+pytest-asyncio==0.23.3
+httpx==0.26.0

@@ -1,0 +1,87 @@
+# Ansible Playbook: Scale Deployment
+# Triggered by AI Agent when CPU/memory usage exceeds thresholds
+# Part of the AIOps self-healing infrastructure
+
+---
+- name: Scale Kubernetes Deployment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    deployment_name: "{{ target_deployment | default('webapp') }}"
+    namespace: "{{ target_namespace | default('aiops') }}"
+    replicas: "{{ target_replicas | default(5) }}"
+    wait_timeout: "{{ timeout | default(180) }}"
+
+  tasks:
+    - name: Display remediation context
+      debug:
+        msg: |
+          ==========================================
+          AIOps Automated Remediation: Scale Deployment
+          ==========================================
+          Target Deployment: {{ deployment_name }}
+          Namespace: {{ namespace }}
+          Target Replicas: {{ replicas }}
+          Triggered by: AI Anomaly Detection Engine
+          Reason: Resource utilization exceeded threshold
+          ==========================================
+
+    - name: Get current replica count
+      command: >
+        kubectl get deployment {{ deployment_name }}
+        -n {{ namespace }}
+        -o jsonpath='{.spec.replicas}'
+      register: current_replicas
+
+    - name: Log current state
+      debug:
+        msg: "Current replicas: {{ current_replicas.stdout }} → Target replicas: {{ replicas }}"
+
+    - name: Scale the deployment
+      command: >
+        kubectl scale deployment {{ deployment_name }}
+        --replicas={{ replicas }}
+        -n {{ namespace }}
+      register: scale_result
+
+    - name: Wait for all replicas to be ready
+      command: >
+        kubectl rollout status deployment/{{ deployment_name }}
+        -n {{ namespace }}
+        --timeout={{ wait_timeout }}s
+      register: rollout_status
+      retries: 3
+      delay: 15
+      until: rollout_status.rc == 0
+
+    - name: Verify deployment status
+      command: >
+        kubectl get deployment {{ deployment_name }}
+        -n {{ namespace }}
+        -o wide
+      register: deploy_status
+
+    - name: Display remediation result
+      debug:
+        msg: |
+          Remediation Result:
+          {{ deploy_status.stdout }}
+          Status: SUCCESS - Deployment scaled to {{ replicas }} replicas
+
+    - name: Log remediation action to API
+      uri:
+        url: "http://aiops-api-service:8000/remediation"
+        method: POST
+        body_format: json
+        body:
+          action: "scale_deployment"
+          target: "{{ deployment_name }}"
+          namespace: "{{ namespace }}"
+          previous_replicas: "{{ current_replicas.stdout }}"
+          new_replicas: "{{ replicas }}"
+          status: "success"
+          timestamp: "{{ ansible_date_time.iso8601 | default(lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')) }}"
+        status_code: [200, 201]
+      ignore_errors: true
